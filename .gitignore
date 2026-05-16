@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local environments
+.venv/
+venv/
+.env
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Large local artifacts
+models/
+outputs/
+benchmarks/
+*.wav
+*.flac
+*.mp3
+*.m4a
+*.safetensors
+*.pt
+*.pth
+*.npz

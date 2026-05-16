@@ -1,0 +1,229 @@
+from __future__ import annotations
+
+import pytest
+
+
+def test_generate_require_ref_text_fails_before_model_load(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mlx_omnivoice.runtime import GenerateOptions, OmniVoiceRuntime
+
+    runtime = OmniVoiceRuntime()
+
+    def fail_load(*_args, **_kwargs):
+        raise AssertionError("model should not load before strict ref_text validation")
+
+    monkeypatch.setattr(runtime, "load", fail_load)
+    with pytest.raises(ValueError, match="requires ref_text"):
+        runtime.generate(
+            model="omnivoice_8bit",
+            text="你好",
+            ref_audio="ref.wav",
+            ref_text=None,
+            output_path=None,
+            options=GenerateOptions(require_ref_text=True),
+        )
+
+
+def test_save_speaker_require_ref_text_fails_before_model_load(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mlx_omnivoice.runtime import OmniVoiceRuntime
+
+    runtime = OmniVoiceRuntime()
+
+    def fail_load(*_args, **_kwargs):
+        raise AssertionError("model should not load before strict ref_text validation")
+
+    monkeypatch.setattr(runtime, "load", fail_load)
+    with pytest.raises(ValueError, match="requires ref_text"):
+        runtime.save_speaker(
+            model="omnivoice_8bit",
+            ref_audio="ref.wav",
+            ref_text=None,
+            output_path="speaker.npz",
+            require_ref_text=True,
+        )
+
+
+def test_batch_prevalidates_rows_before_model_load(monkeypatch: pytest.MonkeyPatch) -> None:
+    from mlx_omnivoice.runtime import GenerateOptions, OmniVoiceRuntime
+
+    runtime = OmniVoiceRuntime()
+
+    def fail_load(*_args, **_kwargs):
+        raise AssertionError("model should not load before batch validation")
+
+    monkeypatch.setattr(runtime, "load", fail_load)
+    with pytest.raises(ValueError, match="Row 1 has ref_audio but no ref_text"):
+        runtime.batch(
+            [{"id": "a", "text": "你好", "ref_audio": "ref.wav"}],
+            output_dir="out",
+            options=GenerateOptions(require_ref_text=True),
+        )
+
+
+def test_voice_clone_prompt_cache_key_includes_audio_text_and_preprocess_flag() -> None:
+    from mlx_omnivoice.runtime import OmniVoiceModel
+
+    model = OmniVoiceModel.__new__(OmniVoiceModel)
+
+    assert model._prompt_cache_key("ref.wav", "参考文本", True, False, 0.0) == (
+        "ref.wav",
+        "参考文本",
+        True,
+        False,
+        0.0,
+    )
+    assert model._prompt_cache_key("ref.wav", "参考文本", False, False, 0.0) != model._prompt_cache_key(
+        "ref.wav", "参考文本", True, False, 0.0
+    )
+    assert model._prompt_cache_key("ref.wav", "参考文本", True, False, 120.0) != model._prompt_cache_key(
+        "ref.wav", "参考文本", True, False, 0.0
+    )
+
+
+def test_voice_clone_prompt_trims_configured_reference_context_before_encoding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import numpy as np
+    import torch
+    from types import SimpleNamespace
+
+    import mlx_omnivoice.runtime as runtime_module
+    from mlx_omnivoice.runtime import OmniVoiceModel
+
+    model = OmniVoiceModel.__new__(OmniVoiceModel)
+    model.sampling_rate = 10
+    model._prompt_cache = {}
+    model._asr_pipe = None
+    captured: dict[str, int] = {}
+
+    class FakeAudioTokenizer:
+        device = "cpu"
+        config = SimpleNamespace(hop_length=1)
+
+        def encode(self, tensor: torch.Tensor) -> SimpleNamespace:
+            captured["samples"] = int(tensor.shape[-1])
+            return SimpleNamespace(audio_codes=torch.zeros((1, 8, 1), dtype=torch.int32))
+
+    model.audio_tokenizer = FakeAudioTokenizer()
+
+    monkeypatch.setattr(
+        runtime_module,
+        "load_audio",
+        lambda _path: (np.arange(10, dtype=np.float32), 10),
+    )
+
+    prompt = model.create_voice_clone_prompt(
+        "ref.wav",
+        "参考文本",
+        preprocess_prompt=False,
+        require_ref_text=True,
+        ref_context_trim_ms=200.0,
+    )
+
+    assert captured["samples"] == 6
+    assert prompt.ref_text == "参考文本"
+
+
+def test_m3max_memory_profile_scales_cache_for_large_unified_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    from mlx_omnivoice.performance import resolve_mlx_memory_limits
+
+    for key in (
+        "MLX_OMNIVOICE_MEMORY_LIMIT_GB",
+        "MLX_TTS_MEMORY_LIMIT_GB",
+        "MLX_MEMORY_LIMIT_GB",
+        "MLX_OMNIVOICE_CACHE_LIMIT_GB",
+        "MLX_TTS_CACHE_LIMIT_GB",
+        "MLX_CACHE_LIMIT_GB",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    limits = resolve_mlx_memory_limits(total_memory_bytes=128 * 1024**3)
+
+    assert limits.memory_limit_gb == 96.0
+    assert limits.cache_limit_gb == 32.0
+    assert limits.source == "auto"
+
+
+def test_generate_options_default_to_content_fidelity_profile() -> None:
+    from mlx_omnivoice.runtime import GenerateOptions
+
+    options = GenerateOptions()
+
+    assert options.num_step == 32
+    assert options.position_temperature == 0.0
+
+
+def test_cli_exposes_strict_speaker_and_batch_controls() -> None:
+    from mlx_omnivoice.cli import _build_parser
+
+    parser = _build_parser()
+    speaker = parser.parse_args(
+        [
+            "speaker",
+            "--ref-audio",
+            "ref.wav",
+            "--ref-text",
+            "参考文本",
+            "--output",
+            "speaker.npz",
+            "--require-ref-text",
+            "--ref-context-trim-ms",
+            "120",
+        ]
+    )
+    assert speaker.command == "speaker"
+    assert speaker.require_ref_text is True
+    assert speaker.ref_context_trim_ms == 120.0
+
+    batch = parser.parse_args(
+        [
+            "batch",
+            "--input",
+            "in.csv",
+            "--output-dir",
+            "out",
+            "--require-ref-text",
+            "--ref-context-trim-ms",
+            "120",
+            "--combine",
+        ]
+    )
+    assert batch.command == "batch"
+    assert batch.require_ref_text is True
+    assert batch.ref_context_trim_ms == 120.0
+    assert batch.combine is True
+    assert batch.num_step == 32
+    assert batch.position_temperature == 0.0
+
+    generate = parser.parse_args(
+        [
+            "generate",
+            "--text",
+            "你好",
+            "--output",
+            "out.wav",
+            "--ref-context-trim-ms",
+            "120",
+        ]
+    )
+    assert generate.command == "generate"
+    assert generate.num_step == 32
+    assert generate.position_temperature == 0.0
+    assert generate.ref_context_trim_ms == 120.0
+
+
+def test_cli_load_rows_accepts_json_array_manifest(tmp_path) -> None:
+    from mlx_omnivoice.cli import _load_rows
+
+    manifest = tmp_path / "batch.json"
+    manifest.write_text(
+        '[{"id":"0001","speaker":"逗哏","text":"目标文本","ref_text":"参考文本"}]',
+        encoding="utf-8",
+    )
+
+    assert _load_rows(manifest) == [
+        {"id": "0001", "speaker": "逗哏", "text": "目标文本", "ref_text": "参考文本"}
+    ]
