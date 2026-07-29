@@ -156,6 +156,18 @@ def test_generate_options_default_to_content_fidelity_profile() -> None:
     assert options.position_temperature == 0.0
 
 
+def test_long_form_duration_is_split_across_chunks() -> None:
+    from mlx_omnivoice.runtime import _split_duration_by_text_weight
+
+    chunks = ["The first sentence is a little longer.", "Short end."]
+    durations = _split_duration_by_text_weight(chunks, 16.0)
+
+    assert len(durations) == 2
+    assert sum(value for value in durations if value is not None) == pytest.approx(16.0)
+    assert durations[0] is not None and durations[0] > durations[1]
+    assert all(value is not None and value > 0 for value in durations)
+
+
 def test_cli_exposes_strict_speaker_and_batch_controls() -> None:
     from mlx_omnivoice.cli import _build_parser
 

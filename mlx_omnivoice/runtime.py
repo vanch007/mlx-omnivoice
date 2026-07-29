@@ -93,6 +93,27 @@ def _safe_text_id(value: str, fallback: str = "item") -> str:
     return safe or fallback
 
 
+def _split_duration_by_text_weight(chunks: list[str], duration: float | None) -> list[float | None]:
+    if duration is None:
+        return [None] * len(chunks)
+    if not chunks:
+        return []
+    total_weight = sum(max(1, len(chunk.strip())) for chunk in chunks)
+    if total_weight <= 0:
+        return [float(duration) / len(chunks)] * len(chunks)
+    remaining = float(duration)
+    durations: list[float | None] = []
+    for index, chunk in enumerate(chunks):
+        if index == len(chunks) - 1:
+            durations.append(max(0.1, remaining))
+            break
+        weight = max(1, len(chunk.strip()))
+        chunk_duration = max(0.1, float(duration) * weight / total_weight)
+        durations.append(chunk_duration)
+        remaining -= chunk_duration
+    return durations
+
+
 def _normalize_audio(audio: np.ndarray) -> np.ndarray:
     if audio.size == 0:
         return audio
@@ -836,7 +857,13 @@ class OmniVoiceModel:
         ref_text_source: str,
     ) -> dict[str, Any]:
         outputs: list[np.ndarray] = []
-        for _index, chunk in enumerate(chunks):
+        chunk_durations = (
+            _split_duration_by_text_weight(chunks, float(duration))
+            if isinstance(duration, (int, float))
+            else [duration] * len(chunks)
+        )
+        start = time.perf_counter()
+        for index, chunk in enumerate(chunks):
             result = self._generate_single(
                 text=chunk,
                 ref_audio=ref_audio,
@@ -845,11 +872,12 @@ class OmniVoiceModel:
                 output_path=None,
                 options=options,
                 speed=speed,
-                duration=duration,
+                duration=chunk_durations[index],
                 preprocess_prompt=preprocess_prompt,
                 ref_text_source=ref_text_source,
             )
             outputs.append(result["audio"])
+        elapsed = time.perf_counter() - start
         merged = cross_fade_chunks(outputs, self.sampling_rate, options.segment_overlap_ms)
         merged = _normalize_audio(merged)
         if output_path is not None:
@@ -859,9 +887,9 @@ class OmniVoiceModel:
             "audio": merged,
             "sample_rate": self.sampling_rate,
             "output_path": str(output_path) if output_path is not None else "",
-            "elapsed_s": 0.0,
+            "elapsed_s": round(elapsed, 3),
             "duration_s": round(duration_s, 3),
-            "rtf": None,
+            "rtf": round(elapsed / duration_s, 4) if duration_s else None,
             "segments": len(outputs),
             "tokens": [],
             "ref_text_source": ref_text_source,
