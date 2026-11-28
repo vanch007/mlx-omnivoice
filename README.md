@@ -38,7 +38,7 @@ generation, CLI/Python controls, and generation parameters.
 
 | Official capability | Local MLX status | Notes |
 | --- | --- | --- |
-| 600+ language model support | Preserved by model weights | No language-specific router is added; quality still depends on the official model and prompt/reference. |
+| 600+ language model support | Preserved | `--language` (code or common English name) fills the upstream language tag; omit it for language-agnostic mode. Quality still depends on the checkpoint and prompt/reference. |
 | Zero-shot voice cloning | Preserved | `--ref-audio` plus exact `--ref-text` is supported; `--require-ref-text` can force hard failure instead of ASR fallback. |
 | Voice design / instruct mode | Preserved | `--instruct` works without a reference audio. |
 | Auto voice | Preserved | Generation without `ref_audio` can use instruct/auto behavior; batch rows still require either `ref_audio` or `instruct`. |
@@ -49,11 +49,25 @@ generation, CLI/Python controls, and generation parameters.
 | Official PyTorch web/demo stack | Preserved as local replacements | Lightweight FastAPI and Gradio entrypoints are available; upstream PyTorch UI is not copied. |
 | Full MLX tokenizer/codec | Partially preserved | Main backbone is MLX; official Hugging Face audio tokenizer/codec remains a parity sidecar. |
 
+## Languages and Fine-tunes
+
+Fine-tuned checkpoints such as the Vietnamese one share the upstream tokenizer and
+architecture, so they run through the same commands and accept the same languages.
+
+```bash
+mlx-omnivoice generate --model models/OmniVoice-vietnamese-8bit \
+  --language vi --text "Xin chào các bạn." --output outputs/vi.wav
+```
+
+`--language` is also available in `batch` (a per-row `language` column wins),
+the API (`language` field) and the WebUI.
+
 ## Layout
 
 - `mlx_omnivoice/runtime.py`: model cache and generation runtime
 - `mlx_omnivoice/build.py`: dedicated MLX conversion helper
 - `mlx_omnivoice/model_registry.py`: local 8bit / bf16 model registry
+- `mlx_omnivoice/language.py`: language tag resolution
 - `mlx_omnivoice/audio.py`: load / trim / stitch / save audio helpers
 - `mlx_omnivoice/text.py`: text chunking and punctuation helpers
 - `mlx_omnivoice/duration.py`: lightweight duration estimator

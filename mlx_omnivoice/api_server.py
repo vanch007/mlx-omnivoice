@@ -17,6 +17,7 @@ class GenerateRequest(BaseModel):
     ref_audio: str | None = None
     ref_text: str | None = None
     instruct: str | None = None
+    language: str | None = None
     num_step: int = 32
     guidance_scale: float = 2.0
     class_temperature: float = 0.0
@@ -37,6 +38,7 @@ class BatchRequest(BaseModel):
     ref_audio: str | None = None
     ref_text: str | None = None
     instruct: str | None = None
+    language: str | None = None
     combine: bool = True
     combine_silence_ms: float = 120.0
     options: GenerateRequest | None = None
@@ -84,6 +86,7 @@ def create_app():
             ref_audio=req.ref_audio,
             ref_text=req.ref_text,
             instruct=req.instruct,
+            language=req.language,
             output_path=output_path,
             options=options,
         )
@@ -110,6 +113,7 @@ def create_app():
             ref_audio=req.ref_audio,
             ref_text=req.ref_text,
             instruct=req.instruct,
+            language=req.language,
             output_dir=req.output_dir,
             options=options,
             combine=req.combine,

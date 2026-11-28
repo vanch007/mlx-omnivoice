@@ -25,6 +25,7 @@ from .audio import (
     trim_silence,
 )
 from .duration import RuleDurationEstimator
+from .language import resolve_language
 from .model_registry import resolve_model_path
 from .performance import configure_mlx_runtime, configure_torch_threads
 from .text import add_punctuation, chunk_text_punctuation
@@ -73,6 +74,7 @@ class GenerationTask:
     ref_rms: list[float | None]
     instructs: list[str | None]
     speed: list[float | None] | None = None
+    languages: list[str | None] | None = None
 
     def get_indices(self, threshold: int) -> tuple[list[int], list[int]]:
         short_idx = [i for i, value in enumerate(self.target_lens) if value <= threshold]
@@ -452,9 +454,11 @@ class OmniVoiceModel:
             ref_audio_tokens = task.ref_audio_tokens[i]
             instruct = task.instructs[i]
             style_text = ""
-            if options.denoise:
+            # Upstream only asks for denoising when there is a reference prompt to denoise.
+            if options.denoise and ref_audio_tokens is not None:
                 style_text += "<|denoise|>"
-            style_text += "<|lang_start|>None<|lang_end|>"
+            language = task.languages[i] if task.languages else None
+            style_text += f"<|lang_start|>{language or 'None'}<|lang_end|>"
             style_text += f"<|instruct_start|>{instruct or 'None'}<|instruct_end|>"
             style_tokens = mx.array(
                 [self.text_tokenizer.encode(style_text, add_special_tokens=False)]
@@ -625,6 +629,7 @@ class OmniVoiceModel:
                 ref_rms=[task.ref_rms[i] for i in indices],
                 instructs=[task.instructs[i] for i in indices],
                 speed=[task.speed[i] for i in indices] if task.speed else None,
+                languages=[task.languages[i] for i in indices] if task.languages else None,
             )
             gen_tokens = self._generate_iterative(sub_task, options)
             for j, idx in enumerate(indices):
@@ -670,6 +675,7 @@ class OmniVoiceModel:
         instruct: str | list[str] | None,
         speed: float | list[float | None] | None,
         duration: float | list[float | None] | None,
+        language: str | list[str | None] | None = None,
     ) -> GenerationTask:
         text_list = [text] if isinstance(text, str) else list(text)
         batch_size = len(text_list)
@@ -718,6 +724,7 @@ class OmniVoiceModel:
             ref_rms=[None] * batch_size,
             instructs=instruct_list,
             speed=speed_list,
+            languages=[resolve_language(item) for item in self._ensure_list(language, batch_size)],
         )
 
     def generate(
@@ -732,6 +739,7 @@ class OmniVoiceModel:
         speed: float | list[float | None] | None = None,
         duration: float | list[float | None] | None = None,
         preprocess_prompt: bool = True,
+        language: str | list[str | None] | None = None,
     ) -> dict[str, Any]:
         options = options or GenerateOptions()
         ref_text_source = "none"
@@ -753,6 +761,7 @@ class OmniVoiceModel:
                     duration=duration,
                     preprocess_prompt=preprocess_prompt,
                     ref_text_source=ref_text_source,
+                    language=language,
                 )
         return self._generate_single(
             text=text,
@@ -765,6 +774,7 @@ class OmniVoiceModel:
             duration=duration,
             preprocess_prompt=preprocess_prompt,
             ref_text_source=ref_text_source,
+            language=language,
         )
 
     def _generate_single(
@@ -780,6 +790,7 @@ class OmniVoiceModel:
         duration: float | list[float | None] | None,
         preprocess_prompt: bool,
         ref_text_source: str,
+        language: str | list[str | None] | None = None,
     ) -> dict[str, Any]:
         if ref_audio is None:
             ref_audio_tokens = None
@@ -810,6 +821,7 @@ class OmniVoiceModel:
             instruct=instruct,
             speed=speed,
             duration=duration,
+            language=language,
         )
         task.ref_rms = [ref_rms] * task.batch_size
         start = time.perf_counter()
@@ -855,6 +867,7 @@ class OmniVoiceModel:
         duration: float | list[float | None] | None,
         preprocess_prompt: bool,
         ref_text_source: str,
+        language: str | list[str | None] | None = None,
     ) -> dict[str, Any]:
         outputs: list[np.ndarray] = []
         chunk_durations = (
@@ -875,6 +888,7 @@ class OmniVoiceModel:
                 duration=chunk_durations[index],
                 preprocess_prompt=preprocess_prompt,
                 ref_text_source=ref_text_source,
+                language=language,
             )
             outputs.append(result["audio"])
         elapsed = time.perf_counter() - start
@@ -975,6 +989,7 @@ class OmniVoiceRuntime:
         speed: float | list[float | None] | None = None,
         duration: float | list[float | None] | None = None,
         preprocess_prompt: bool = True,
+        language: str | list[str | None] | None = None,
     ) -> dict[str, Any]:
         options = options or GenerateOptions()
         if ref_audio is not None and options.require_ref_text and _missing_ref_text(ref_text):
@@ -992,6 +1007,7 @@ class OmniVoiceRuntime:
             speed=speed,
             duration=duration,
             preprocess_prompt=preprocess_prompt,
+            language=language,
         )
 
     def save_speaker(
@@ -1029,6 +1045,7 @@ class OmniVoiceRuntime:
         options: GenerateOptions | None = None,
         combine: bool = False,
         combine_silence_ms: float = 120.0,
+        language: str | None = None,
     ) -> dict[str, Any]:
         if not rows:
             raise ValueError("Batch rows are empty.")
@@ -1063,6 +1080,7 @@ class OmniVoiceRuntime:
             )
             row_ref_text = str(row.get("ref_text") or ref_text or "")
             row_instruct = str(row.get("instruct") or instruct or "")
+            row_language = resolve_language(row.get("language") or language)
             if not row_ref_audio and not row_instruct:
                 raise ValueError("Each batch row needs ref_audio or instruct.")
             if options.require_ref_text and row_ref_audio and not row_ref_text:
@@ -1081,6 +1099,7 @@ class OmniVoiceRuntime:
                 options=options,
                 speed=float(row.get("speed") or options.speed),
                 duration=float(row.get("duration")) if row.get("duration") else None,
+                language=row_language,
             )
             generation_elapsed += float(result["elapsed_s"] or 0.0)
             generated_duration += float(result["duration_s"] or 0.0)
@@ -1100,6 +1119,7 @@ class OmniVoiceRuntime:
                         else "none"
                     ),
                     "instruct": row_instruct,
+                    "language": row_language or "",
                     "output_path": str(output_path),
                     "elapsed_s": result["elapsed_s"],
                     "duration_s": result["duration_s"],

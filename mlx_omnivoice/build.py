@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import sys
 import tempfile
 from pathlib import Path
 
@@ -15,6 +14,28 @@ def _resolve_source(source: str) -> Path:
     if path.exists():
         return path
     return Path(snapshot_download(source))
+
+
+def _load_checkpoint(src: Path):
+    """Read an OmniVoice checkpoint (official or fine-tuned) straight from safetensors.
+
+    Returns (config.json dict, backbone state without the ``llm.`` prefix, audio head state).
+    """
+    from safetensors.torch import load_file
+
+    config = json.loads((src / "config.json").read_text(encoding="utf-8"))
+    files = sorted(path for path in src.glob("*.safetensors") if not path.name.startswith("."))
+    if not files:
+        raise RuntimeError(f"No safetensors checkpoint in {src}")
+    state = {}
+    for path in files:
+        state.update(load_file(str(path)))
+    llm_state = {key[len("llm."):]: value for key, value in state.items() if key.startswith("llm.")}
+    audio_state = {key: value for key, value in state.items() if not key.startswith("llm.")}
+    expected = {"audio_embeddings.weight", "audio_heads.weight", "codebook_layer_offsets"}
+    if not llm_state or set(audio_state) != expected:
+        raise RuntimeError(f"Unexpected OmniVoice checkpoint layout in {src}: {sorted(audio_state)}")
+    return config, llm_state, audio_state
 
 
 def build_repaired_model(
@@ -33,14 +54,11 @@ def build_repaired_model(
         shutil.rmtree(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    original_repo = Path("/Users/vanch/OmniVoice")
-    if original_repo.exists():
-        sys.path.insert(0, str(original_repo))
-    from omnivoice.models.omnivoice import OmniVoice
-
-    model = OmniVoice.from_pretrained(str(src), train=True)
-    if not hasattr(model, "llm"):
-        raise RuntimeError("Source checkpoint does not expose an llm submodule.")
+    model_config, llm_state, audio_state = _load_checkpoint(src)
+    if not tokenizer_dir.exists():
+        local = output_root.resolve() / "OmniVoice-tokenizer-source" / "audio_tokenizer"
+        if local.exists():
+            tokenizer_dir = local
 
     with tempfile.TemporaryDirectory() as tmpdir:
         backbone_dir = Path(tmpdir) / "backbone_hf"
@@ -49,7 +67,7 @@ def build_repaired_model(
             src_file = src / name
             if src_file.exists():
                 shutil.copy2(src_file, backbone_dir / name)
-        config = model.config.llm_config.to_dict()
+        config = dict(model_config["llm_config"])
         config["architectures"] = ["Qwen3ForCausalLM"]
         config["model_type"] = "qwen3"
         config["tie_word_embeddings"] = True
@@ -66,8 +84,8 @@ def build_repaired_model(
         from safetensors.torch import save_file
 
         state = {}
-        for key, value in model.llm.state_dict().items():
-            state[f"model.{key}"] = value.detach().cpu()
+        for key, value in llm_state.items():
+            state[f"model.{key}"] = value
         if "model.embed_tokens.weight" in state:
             state["lm_head.weight"] = state["model.embed_tokens.weight"].clone()
         save_file(state, backbone_dir / "model.safetensors")
@@ -83,13 +101,13 @@ def build_repaired_model(
         )
 
     aux = {
-        "audio_vocab_size": int(model.config.audio_vocab_size),
-        "audio_mask_id": int(model.config.audio_mask_id),
-        "num_audio_codebook": int(model.config.num_audio_codebook),
-        "audio_codebook_weights": np.asarray(model.config.audio_codebook_weights, dtype=np.float32),
-        "audio_embeddings": model.audio_embeddings.weight.detach().cpu().numpy(),
-        "audio_heads_weight": model.audio_heads.weight.detach().cpu().numpy(),
-        "codebook_layer_offsets": model.codebook_layer_offsets.detach().cpu().numpy(),
+        "audio_vocab_size": int(model_config["audio_vocab_size"]),
+        "audio_mask_id": int(model_config["audio_mask_id"]),
+        "num_audio_codebook": int(model_config["num_audio_codebook"]),
+        "audio_codebook_weights": np.asarray(model_config["audio_codebook_weights"], dtype=np.float32),
+        "audio_embeddings": audio_state["audio_embeddings.weight"].float().numpy(),
+        "audio_heads_weight": audio_state["audio_heads.weight"].float().numpy(),
+        "codebook_layer_offsets": audio_state["codebook_layer_offsets"].numpy(),
         "tokenizer_source": str(tokenizer_dir)
         if tokenizer_dir.exists()
         else "eustlb/higgs-audio-v2-tokenizer",

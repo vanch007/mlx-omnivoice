@@ -239,3 +239,40 @@ def test_cli_load_rows_accepts_json_array_manifest(tmp_path) -> None:
     assert _load_rows(manifest) == [
         {"id": "0001", "speaker": "逗哏", "text": "目标文本", "ref_text": "参考文本"}
     ]
+
+
+def test_language_resolves_names_and_codes() -> None:
+    from mlx_omnivoice.language import resolve_language
+
+    assert resolve_language("Vietnamese") == "vi"
+    assert resolve_language(" EN ") == "en"
+    assert resolve_language("yue") == "yue"
+    for unset in (None, "", "None", "auto", "mixed"):
+        assert resolve_language(unset) is None
+    with pytest.warns(UserWarning):
+        assert resolve_language("zh_sichuan") is None
+
+
+def test_build_task_carries_one_language_per_item() -> None:
+    from types import SimpleNamespace
+
+    from mlx_omnivoice.duration import RuleDurationEstimator
+    from mlx_omnivoice.runtime import OmniVoiceModel
+
+    model = OmniVoiceModel.__new__(OmniVoiceModel)
+    model.duration_estimator = RuleDurationEstimator()
+    model.audio_tokenizer = SimpleNamespace(config=SimpleNamespace(frame_rate=25))
+
+    task = model._build_task(["xin chào", "hello"], None, None, None, None, None, language="vietnamese")
+    assert task.languages == ["vi", "vi"]
+    assert model._build_task("hello", None, None, None, None, None).languages == [None]
+
+
+def test_cli_exposes_language() -> None:
+    from mlx_omnivoice.cli import _build_parser
+
+    for argv in (
+        ["generate", "--text", "a", "--output", "a.wav", "--language", "vi"],
+        ["batch", "--input", "a.csv", "--output-dir", "out", "--language", "vi"],
+    ):
+        assert _build_parser().parse_args(argv).language == "vi"

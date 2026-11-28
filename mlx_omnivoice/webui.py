@@ -19,6 +19,7 @@ def _generate(
     position_temperature: float,
     duration: float | None,
     require_ref_text: bool,
+    language: str,
 ) -> tuple[str, str]:
     output_path = Path("outputs/webui") / (output_name.strip() or "omnivoice.wav")
     options = GenerateOptions(
@@ -35,6 +36,7 @@ def _generate(
         ref_audio=ref_audio or None,
         ref_text=ref_text or None,
         instruct=instruct or None,
+        language=language or None,
         output_path=output_path,
         options=options,
     )
@@ -52,6 +54,7 @@ def main() -> None:
                 ref_audio = gr.Audio(label="Reference audio", type="filepath")
                 ref_text = gr.Textbox(label="Reference text")
                 instruct = gr.Textbox(label="Instruct / voice design")
+                language = gr.Textbox(label="Language (code or name, empty = auto)")
                 output_name = gr.Textbox(label="Output name", value="omnivoice.wav")
             with gr.Column():
                 num_step = gr.Slider(4, 48, value=24, step=1, label="num_step")
@@ -77,6 +80,7 @@ def main() -> None:
                 position_temperature,
                 duration,
                 require_ref_text,
+                language,
             ],
             outputs=[audio, info],
         )

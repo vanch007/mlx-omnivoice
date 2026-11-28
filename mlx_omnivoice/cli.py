@@ -27,6 +27,10 @@ def _build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--ref-audio")
     gen.add_argument("--ref-text")
     gen.add_argument("--instruct")
+    gen.add_argument(
+        "--language",
+        help="Language code or English name (e.g. vi, en, japanese). Omit for language-agnostic mode.",
+    )
     gen.add_argument("--output", required=True)
     gen.add_argument("--num-step", type=int, default=32)
     gen.add_argument("--guidance-scale", type=float, default=2.0)
@@ -78,6 +82,10 @@ def _build_parser() -> argparse.ArgumentParser:
     batch.add_argument("--ref-audio")
     batch.add_argument("--ref-text")
     batch.add_argument("--instruct")
+    batch.add_argument(
+        "--language",
+        help="Language code or English name (e.g. vi, en, japanese). Omit for language-agnostic mode.",
+    )
     batch.add_argument("--combine", action="store_true")
     batch.add_argument("--combine-silence-ms", type=float, default=120.0)
     batch.add_argument("--num-step", type=int, default=32)
@@ -164,6 +172,7 @@ def main() -> None:
             ref_audio=args.ref_audio,
             ref_text=args.ref_text,
             instruct=args.instruct,
+            language=args.language,
             output_path=args.output,
             options=options,
             speed=args.speed,
@@ -206,6 +215,7 @@ def main() -> None:
             ref_audio=args.ref_audio,
             ref_text=args.ref_text,
             instruct=args.instruct,
+            language=args.language,
             output_dir=args.output_dir,
             options=options,
             combine=args.combine,
