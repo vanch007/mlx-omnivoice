@@ -51,7 +51,9 @@ class GenerateOptions:
     postprocess_output: bool = True
     audio_chunk_duration: float = 15.0
     audio_chunk_threshold: float = 30.0
-    max_text_tokens_per_segment: int = 160
+    # Local opt-in: split text longer than this many characters into independently
+    # generated segments. 0 (default) follows upstream, which chunks only by duration.
+    max_text_tokens_per_segment: int = 0
     speed: float = 1.0
     duration: float | None = None
     verbose: bool = False
@@ -80,6 +82,22 @@ class GenerationTask:
         short_idx = [i for i, value in enumerate(self.target_lens) if value <= threshold]
         long_idx = [i for i, value in enumerate(self.target_lens) if value > threshold]
         return short_idx, long_idx
+
+    def slice(self, indices: list[int]) -> "GenerationTask":
+        def pick(values: list[Any] | None) -> list[Any] | None:
+            return None if values is None else [values[i] for i in indices]
+
+        return GenerationTask(
+            batch_size=len(indices),
+            texts=pick(self.texts),
+            target_lens=pick(self.target_lens),
+            ref_texts=pick(self.ref_texts),
+            ref_audio_tokens=pick(self.ref_audio_tokens),
+            ref_rms=pick(self.ref_rms),
+            instructs=pick(self.instructs),
+            speed=pick(self.speed),
+            languages=pick(self.languages),
+        )
 
 
 def _clear_mlx_cache() -> None:
@@ -582,6 +600,32 @@ class OmniVoiceModel:
                 )
         return [np.asarray(tokens[i, :, : task.target_lens[i]]) for i in range(task.batch_size)]
 
+    def _generate_tokens(
+        self, task: GenerationTask, options: GenerateOptions
+    ) -> list[np.ndarray | list[np.ndarray]]:
+        """One token array per short item, a list of chunk arrays per long item."""
+        threshold = int(options.audio_chunk_threshold * self.audio_tokenizer.config.frame_rate)
+        short_idx, long_idx = task.get_indices(threshold)
+        results: list[Any] = [None] * task.batch_size
+        for indices, generate in (
+            (short_idx, self._generate_iterative),
+            (long_idx, self._generate_chunked),
+        ):
+            if not indices:
+                continue
+            for index, tokens in zip(indices, generate(task.slice(indices), options)):
+                results[index] = tokens
+        return results
+
+    def _decode_item(self, tokens: np.ndarray | list[np.ndarray], overlap_ms: float) -> np.ndarray:
+        if isinstance(tokens, list):
+            return cross_fade_chunks(
+                [self._decode_audio_tokens(chunk) for chunk in tokens],
+                self.sampling_rate,
+                overlap_ms,
+            )
+        return self._decode_audio_tokens(tokens)
+
     def _generate_chunked(
         self, task: GenerationTask, options: GenerateOptions
     ) -> list[list[np.ndarray]]:
@@ -699,6 +743,7 @@ class OmniVoiceModel:
         else:
             duration_list = [float(item) if item is not None else None for item in duration]
         target_lens: list[int] = []
+        duration_speeds: list[float] = []
         for i in range(batch_size):
             has_duration = duration_list is not None and duration_list[i] is not None
             current_speed = 1.0 if has_duration else (speed_list[i] if speed_list else 1.0)
@@ -713,8 +758,14 @@ class OmniVoiceModel:
                     1, int(duration_list[i] * self.audio_tokenizer.config.frame_rate)
                 )
                 target_lens.append(target_tokens)
+                # Chunked generation re-estimates every chunk, so carry the forced
+                # duration as a speed ratio (as upstream does).
+                duration_speeds.append(est / target_tokens)
             else:
                 target_lens.append(est)
+                duration_speeds.append(current_speed or 1.0)
+        if duration_list is not None:
+            speed_list = duration_speeds
         return GenerationTask(
             batch_size=batch_size,
             texts=text_list,
@@ -745,7 +796,7 @@ class OmniVoiceModel:
         ref_text_source = "none"
         if ref_audio is not None:
             ref_text_source = "explicit" if ref_text else "asr_fallback"
-        if isinstance(text, str) and len(text) > options.max_text_tokens_per_segment:
+        if isinstance(text, str) and 0 < options.max_text_tokens_per_segment < len(text):
             chunks = chunk_text_punctuation(
                 text, options.max_text_tokens_per_segment, min_chunk_len=3
             )
@@ -825,12 +876,14 @@ class OmniVoiceModel:
         )
         task.ref_rms = [ref_rms] * task.batch_size
         start = time.perf_counter()
-        tokens = self._generate_iterative(task, options)
+        tokens = self._generate_tokens(task, options)
         audios = [
             self._post_process_audio(
-                self._decode_audio_tokens(token), options.postprocess_output, ref_rms
+                self._decode_item(item, options.segment_overlap_ms),
+                options.postprocess_output,
+                ref_rms,
             )
-            for token in tokens
+            for item in tokens
         ]
         elapsed = time.perf_counter() - start
         audio = (
@@ -849,7 +902,7 @@ class OmniVoiceModel:
             "elapsed_s": round(elapsed, 3),
             "duration_s": round(duration_s, 3),
             "rtf": round(elapsed / duration_s, 4) if duration_s else None,
-            "segments": len(audios),
+            "segments": sum(len(item) if isinstance(item, list) else 1 for item in tokens),
             "tokens": tokens,
             "ref_text_source": ref_text_source,
         }

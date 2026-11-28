@@ -24,7 +24,7 @@ class GenerateRequest(BaseModel):
     position_temperature: float = 0.0
     speed: float = 1.0
     duration: float | None = None
-    max_text_tokens_per_segment: int = 160
+    max_text_tokens_per_segment: int = 0
     segment_overlap_ms: float = 35.0
     prepend_ref_text: bool = True
     require_ref_text: bool = False

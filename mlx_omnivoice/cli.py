@@ -38,7 +38,12 @@ def _build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--position-temperature", type=float, default=0.0)
     gen.add_argument("--speed", type=float, default=1.0)
     gen.add_argument("--duration", type=float)
-    gen.add_argument("--max-text-tokens-per-segment", type=int, default=160)
+    gen.add_argument(
+        "--max-text-tokens-per-segment",
+        type=int,
+        default=0,
+        help="Opt-in: split text longer than this many characters into independent segments (0 = off).",
+    )
     gen.add_argument("--segment-overlap-ms", type=float, default=35.0)
     gen.add_argument(
         "--ref-context-trim-ms",
@@ -94,7 +99,12 @@ def _build_parser() -> argparse.ArgumentParser:
     batch.add_argument("--position-temperature", type=float, default=0.0)
     batch.add_argument("--speed", type=float, default=1.0)
     batch.add_argument("--duration", type=float)
-    batch.add_argument("--max-text-tokens-per-segment", type=int, default=160)
+    batch.add_argument(
+        "--max-text-tokens-per-segment",
+        type=int,
+        default=0,
+        help="Opt-in: split text longer than this many characters into independent segments (0 = off).",
+    )
     batch.add_argument("--segment-overlap-ms", type=float, default=35.0)
     batch.add_argument(
         "--ref-context-trim-ms",

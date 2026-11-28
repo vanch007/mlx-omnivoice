@@ -43,7 +43,7 @@ generation, CLI/Python controls, and generation parameters.
 | Voice design / instruct mode | Preserved | `--instruct` works without a reference audio. |
 | Auto voice | Preserved | Generation without `ref_audio` can use instruct/auto behavior; batch rows still require either `ref_audio` or `instruct`. |
 | Batch JSON / JSONL / CSV generation | Preserved | `mlx-omnivoice batch` writes per-row WAVs, `manifest.csv`, `report.json`, optional combined WAV, and supports `--require-ref-text` for clean cloning jobs. |
-| Long text handling | Extended | Local runtime chunks long text and crossfades stitched segments. |
+| Long text handling | Preserved | As upstream, text whose estimated (or requested) duration exceeds 30 s is chunked and later chunks reuse the first chunk as voice reference. `--max-text-tokens-per-segment N` is a local opt-in character split (off by default). |
 | Speaker reference cache | Extended | `speaker` command stores reference prompt data as `.npz`. |
 | Generation controls | Preserved | `num_step`, `guidance_scale`, class/position temperatures, speed, duration, and segment overlap are exposed. |
 | Official PyTorch web/demo stack | Preserved as local replacements | Lightweight FastAPI and Gradio entrypoints are available; upstream PyTorch UI is not copied. |

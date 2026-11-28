@@ -276,3 +276,58 @@ def test_cli_exposes_language() -> None:
         ["batch", "--input", "a.csv", "--output-dir", "out", "--language", "vi"],
     ):
         assert _build_parser().parse_args(argv).language == "vi"
+
+
+def _stub_model():
+    from types import SimpleNamespace
+
+    from mlx_omnivoice.duration import RuleDurationEstimator
+    from mlx_omnivoice.runtime import OmniVoiceModel
+
+    model = OmniVoiceModel.__new__(OmniVoiceModel)
+    model.duration_estimator = RuleDurationEstimator()
+    model.audio_tokenizer = SimpleNamespace(config=SimpleNamespace(frame_rate=25))
+    return model
+
+
+def test_only_items_over_the_duration_threshold_are_chunked() -> None:
+    from mlx_omnivoice.runtime import GenerateOptions
+
+    model = _stub_model()
+    model._generate_iterative = lambda task, options: [f"short:{t}" for t in task.texts]
+    model._generate_chunked = lambda task, options: [[f"long:{t}"] for t in task.texts]
+    task = model._build_task(["a b.", "c d."], None, None, None, None, [10.0, 31.0])
+
+    assert model._generate_tokens(task, GenerateOptions()) == ["short:a b.", ["long:c d."]]
+
+
+def test_forced_duration_becomes_a_speed_ratio_for_chunking() -> None:
+    model = _stub_model()
+    text = "This sentence is long enough to estimate. " * 4
+    estimate = model._build_task(text, None, None, None, None, None).target_lens[0]
+    task = model._build_task(text, None, None, None, None, 40.0)
+
+    assert task.target_lens == [1000]
+    assert task.speed == [pytest.approx(estimate / 1000)]
+
+
+def test_character_pre_split_is_off_by_default() -> None:
+    from mlx_omnivoice.cli import _build_parser
+    from mlx_omnivoice.runtime import GenerateOptions
+
+    assert GenerateOptions().max_text_tokens_per_segment == 0
+    args = _build_parser().parse_args(["generate", "--text", "a", "--output", "a.wav"])
+    assert args.max_text_tokens_per_segment == 0
+
+
+def test_duration_estimate_follows_upstream_formula() -> None:
+    from mlx_omnivoice.duration import RuleDurationEstimator
+
+    estimator = RuleDurationEstimator()
+    ref = "Nice to meet you."
+    unit = 25 / estimator.calculate_total_weight(ref)
+    long_text = "a" * 400
+    # Linear in the text weight above the threshold ...
+    assert estimator.estimate_duration(long_text, ref, 25.0) == pytest.approx(400 * unit)
+    # ... and boosted towards it (cube root) below.
+    assert estimator.estimate_duration("aaaa", ref, 25.0) == pytest.approx(50 * (4 * unit / 50) ** (1 / 3))
