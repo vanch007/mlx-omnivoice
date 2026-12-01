@@ -21,6 +21,7 @@ from .audio import (
     fade_and_pad_audio,
     load_audio,
     peak_normalize,
+    remove_silence,
     save_audio,
     trim_silence,
 )
@@ -428,8 +429,9 @@ class OmniVoiceModel:
         self, audio: np.ndarray, postprocess_output: bool, ref_rms: float | None
     ) -> np.ndarray:
         if postprocess_output:
-            audio = trim_silence(
-                audio, threshold=0.002, keep_ms=100, sample_rate=self.sampling_rate
+            # Upstream's output pass: middle silences over 500 ms are capped, edges keep 100 ms.
+            audio = remove_silence(
+                audio, self.sampling_rate, mid_sil=500, lead_sil=100, trail_sil=100
             )
         if ref_rms is not None and ref_rms < 0.1:
             audio = audio * ref_rms / 0.1

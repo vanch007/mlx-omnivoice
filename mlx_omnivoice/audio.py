@@ -46,6 +46,49 @@ def trim_silence(
     return audio[start:end]
 
 
+def remove_silence(
+    audio: np.ndarray,
+    sample_rate: int,
+    mid_sil: int = 300,
+    lead_sil: int = 100,
+    trail_sil: int = 300,
+) -> np.ndarray:
+    """Cap long middle silences and trim edge silences, as upstream OmniVoice does.
+
+    Mono port of ``remove_silence`` from k2-fsa/OmniVoice ``omnivoice/utils/audio.py``
+    (Copyright 2026 Xiaomi Corp., Apache-2.0): pydub at -50 dBFS on 16-bit PCM. All
+    durations are in milliseconds; ``mid_sil=0`` skips the middle-silence pass.
+    """
+    from pydub import AudioSegment
+    from pydub.silence import detect_leading_silence, split_on_silence
+
+    wav = np.asarray(audio, dtype=np.float32).reshape(-1)
+    if wav.size == 0:
+        return wav
+    pcm = (wav * 32768.0).clip(-32768, 32767).astype(np.int16)
+    wave = AudioSegment(data=pcm.tobytes(), sample_width=2, frame_rate=sample_rate, channels=1)
+
+    if mid_sil > 0:
+        segments = split_on_silence(
+            wave,
+            min_silence_len=mid_sil,
+            silence_thresh=-50,
+            keep_silence=mid_sil,
+            seek_step=10,
+        )
+        wave = AudioSegment.silent(duration=0, frame_rate=sample_rate)
+        for segment in segments:
+            wave += segment
+
+    for keep in (lead_sil, trail_sil):
+        # Trim the leading edge, then reverse: the second pass trims the tail and
+        # the second reverse restores the original order.
+        start = max(0, detect_leading_silence(wave, silence_threshold=-50) - keep)
+        wave = wave[start:].reverse()
+
+    return np.array(wave.get_array_of_samples()).astype(np.float32) / 32768.0
+
+
 def fade_and_pad_audio(
     audio: np.ndarray, sample_rate: int, fade_ms: float = 15.0, pad_ms: float = 40.0
 ) -> np.ndarray:
