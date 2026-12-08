@@ -147,13 +147,13 @@ def test_m3max_memory_profile_scales_cache_for_large_unified_memory(monkeypatch:
     assert limits.source == "auto"
 
 
-def test_generate_options_default_to_content_fidelity_profile() -> None:
+def test_generate_options_default_profile() -> None:
     from mlx_omnivoice.runtime import GenerateOptions
 
     options = GenerateOptions()
 
     assert options.num_step == 32
-    assert options.position_temperature == 0.0
+    assert options.position_temperature == 5.0
 
 
 def test_long_form_duration_is_split_across_chunks() -> None:
@@ -208,7 +208,7 @@ def test_cli_exposes_strict_speaker_and_batch_controls() -> None:
     assert batch.ref_context_trim_ms == 120.0
     assert batch.combine is True
     assert batch.num_step == 32
-    assert batch.position_temperature == 0.0
+    assert batch.position_temperature == 5.0
 
     generate = parser.parse_args(
         [
@@ -223,7 +223,7 @@ def test_cli_exposes_strict_speaker_and_batch_controls() -> None:
     )
     assert generate.command == "generate"
     assert generate.num_step == 32
-    assert generate.position_temperature == 0.0
+    assert generate.position_temperature == 5.0
     assert generate.ref_context_trim_ms == 120.0
 
 

@@ -35,7 +35,7 @@ def _build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--num-step", type=int, default=32)
     gen.add_argument("--guidance-scale", type=float, default=2.0)
     gen.add_argument("--class-temperature", type=float, default=0.0)
-    gen.add_argument("--position-temperature", type=float, default=0.0)
+    gen.add_argument("--position-temperature", type=float, default=5.0)
     gen.add_argument("--speed", type=float, default=1.0)
     gen.add_argument("--duration", type=float)
     gen.add_argument(
@@ -96,7 +96,7 @@ def _build_parser() -> argparse.ArgumentParser:
     batch.add_argument("--num-step", type=int, default=32)
     batch.add_argument("--guidance-scale", type=float, default=2.0)
     batch.add_argument("--class-temperature", type=float, default=0.0)
-    batch.add_argument("--position-temperature", type=float, default=0.0)
+    batch.add_argument("--position-temperature", type=float, default=5.0)
     batch.add_argument("--speed", type=float, default=1.0)
     batch.add_argument("--duration", type=float)
     batch.add_argument(

@@ -21,7 +21,7 @@ class GenerateRequest(BaseModel):
     num_step: int = 32
     guidance_scale: float = 2.0
     class_temperature: float = 0.0
-    position_temperature: float = 0.0
+    position_temperature: float = 5.0
     speed: float = 1.0
     duration: float | None = None
     max_text_tokens_per_segment: int = 0

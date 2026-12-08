@@ -22,7 +22,7 @@ For the shared four-backend MLX TTS benchmark, OmniVoice is the natural two-spea
 Current production comparison profile:
 
 - clean speaker refs: `0526` for 逗哏, `0289` for 捧哏
-- content profile: `num_step=32`, `position_temperature=0.0`, `guidance_scale=2.0`, `require_ref_text=True`
+- content profile: `num_step=32`, `position_temperature=5.0` (upstream default; 0.0 makes output deterministic and was used before 2026-12-03), `guidance_scale=2.0`, `require_ref_text=True`
 - reference cleanup: `ref_context_trim_ms=60`
 - latest full64 output: `/Users/vanch/tts_benchmarks/omnivoice_clean_speaker_refs_trim60_full64_20260516/omnivoice`
 - latest full64 metrics: 64 rows, 175.76s audio, 118.013s generation time, RTF `0.6714`
